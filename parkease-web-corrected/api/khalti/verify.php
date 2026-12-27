@@ -49,12 +49,28 @@ curl_setopt_array($ch, [
         'Content-Type: application/json',
     ],
     CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CONNECTTIMEOUT => 8,
     CURLOPT_TIMEOUT        => 15,
     CURLOPT_SSL_VERIFYPEER => true,
 ]);
-$response = curl_exec($ch);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$response  = curl_exec($ch);
+$httpCode  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$curlErrno = curl_errno($ch);
+$curlErr   = curl_error($ch);
 curl_close($ch);
+
+if ($curlErr) {
+    error_log("Khalti verify cURL error ({$curlErrno}) [{$khaltiBase}]: {$curlErr}");
+    $hostLabel = $khaltiEnv === 'live' ? 'Khalti (khalti.com)' : 'Khalti sandbox (dev.khalti.com)';
+    http_response_code(502);
+    echo json_encode([
+        'success' => false,
+        'message' => $curlErrno === 28
+            ? "Could not reach {$hostLabel} to verify payment — connection timed out. Please retry shortly."
+            : "Could not reach {$hostLabel} to verify payment (error {$curlErrno}).",
+    ]);
+    exit;
+}
 
 $lookup = json_decode($response, true);
 
@@ -81,7 +97,7 @@ if (!empty($bookingToken) && !empty($khaltiOrderId) && $bookingToken !== $khalti
 
 // ── Find the booking ────────────────────────────────────────────────────────
 $stmt = $pdo->prepare(
-    "SELECT b.booking_id, b.user_id, b.slot_id, b.start_time, b.end_time, b.token, b.status AS booking_status,
+    "SELECT b.booking_id, b.user_id, b.slot_id, b.vehicle_type, b.vehicle_number, b.start_time, b.end_time, b.token, b.status AS booking_status,
             p.payment_id, p.amount, p.status AS payment_status,
             u.email, u.name, u.phone,
             z.zone_name, z.zone_id,
@@ -142,8 +158,16 @@ if ($khaltiStatus === 'Completed') {
     $emailSent = false;
     try {
         $emailSent = send_booking_email(
-            $recipientEmail, $bookingToken, $zoneName, $slotLabel,
-            (int) $booking['amount'], $hours, 'khalti'
+            $recipientEmail,
+            $bookingToken,
+            $zoneName,
+            $slotLabel,
+            (int) $booking['amount'],
+            $hours,
+            'khalti',
+            $booking['vehicle_number'] ?? '',
+            vehicle_type_label($booking['vehicle_type'] ?? 'four_wheeler'),
+            $booking['end_time'] ?? null
         );
     } catch (Throwable $ex) {
         error_log("Khalti verify — email failed: " . $ex->getMessage());
@@ -175,14 +199,17 @@ function buildSuccessResponse($booking, $emailSent, $slotLabel = null, $hours = 
     if (!$hours) $hours = max(1, (int) round((strtotime($booking['end_time']) - strtotime($booking['start_time'])) / 3600));
 
     return [
-        'success'       => true,
-        'booking_token' => $booking['token'],
-        'emailSent'     => $emailSent,
-        'recipient'     => $booking['email'],
-        'zone_name'     => $booking['zone_name'],
-        'slot_label'    => $slotLabel,
-        'hours'         => $hours,
-        'amount'        => (float) $booking['amount'],
-        'payment_method'=> 'khalti',
+        'success'        => true,
+        'booking_token'  => $booking['token'],
+        'emailSent'      => $emailSent,
+        'recipient'      => $booking['email'],
+        'zone_name'      => $booking['zone_name'],
+        'slot_label'     => $slotLabel,
+        'vehicle_type'   => $booking['vehicle_type'] ?? 'four_wheeler',
+        'vehicle_number' => $booking['vehicle_number'] ?? '',
+        'end_time'       => $booking['end_time'] ?? null,
+        'hours'          => $hours,
+        'amount'         => (float) $booking['amount'],
+        'payment_method' => 'khalti',
     ];
 }

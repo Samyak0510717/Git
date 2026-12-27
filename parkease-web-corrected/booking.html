@@ -96,6 +96,91 @@
     border-color: #b7770d; cursor: not-allowed;
   }
   .bslot.reserved:hover  { transform: none; box-shadow: none; }
+  .bslot.wrong-type {
+    background: #e2e8f0; color: #64748b;
+    border-color: #cbd5e1; cursor: not-allowed;
+    opacity: 0.65;
+  }
+  .bslot.wrong-type:hover { transform: none; box-shadow: none; }
+
+  .slot-legend-dot.wrong-type { background: #e2e8f0; border: 1px solid #94a3b8; }
+
+  /* ── Vehicle details section ──────────────────────────────────────── */
+  .vehicle-details-card {
+    background: #fff;
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    margin-bottom: 24px;
+  }
+  .vehicle-type-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .vtype-btn {
+    border: 1.5px solid var(--border);
+    background: #fff;
+    border-radius: 9px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--slate-700);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.15s ease;
+  }
+  .vtype-btn:hover { border-color: var(--primary); }
+  .vtype-btn.selected {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    box-shadow: 0 0 0 1px var(--primary);
+  }
+  .vehicle-num-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--slate-700);
+    margin-bottom: 6px;
+  }
+  .vehicle-num-input {
+    width: 100%;
+    padding: 11px 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .vehicle-num-input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
+  }
+  .vehicle-hint {
+    font-size: 11.5px;
+    color: var(--ink-soft);
+    margin-top: 6px;
+  }
+  .zone-vbadge {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--slate-100);
+    color: var(--slate-700);
+  }
 
   .bslot.selected {
     background: #2563eb !important;
@@ -220,24 +305,37 @@
     <h1>Where are you parking?</h1>
     <p class="lede">Pick a zone, select an available slot (green), choose a duration, and enter your Gmail — your token arrives in your inbox.</p>
 
-    <!-- Step 1: Zone -->
-    <div class="section-label">1 — Choose a zone</div>
+    <!-- Step 1: Vehicle details -->
+    <div class="section-label">1 — Your vehicle</div>
+    <div class="vehicle-details-card">
+      <div class="vehicle-type-grid" id="vehicleTypeGrid">
+        <button type="button" class="vtype-btn selected" data-vtype="two_wheeler">🛵 Two-Wheeler</button>
+        <button type="button" class="vtype-btn" data-vtype="four_wheeler">🚗 Four-Wheeler</button>
+      </div>
+      <label class="vehicle-num-label" for="vehicleNumberInput">Vehicle number plate</label>
+      <input type="text" id="vehicleNumberInput" class="vehicle-num-input" maxlength="30" placeholder="e.g. BA 12 PA 3456" autocomplete="off">
+      <div class="vehicle-hint">Each vehicle can hold only 1 active reservation at a time. Your slot automatically re-opens once the booking duration ends.</div>
+    </div>
+
+    <!-- Step 2: Zone -->
+    <div class="section-label">2 — Choose a zone</div>
     <div class="zone-grid" id="zoneGrid">
       <!-- populated by booking.js -->
     </div>
 
-    <!-- Step 2: Slot picker (shown after zone selected) -->
+    <!-- Step 3: Slot picker (shown after zone selected) -->
     <div id="slotPickerSection" class="slot-picker-section" style="display:none;">
       <div class="slot-picker-label">
         <span class="live-dot"></span>
-        <span>2 — Pick a parking slot</span>
+        <span>3 — Pick a parking slot</span>
         &nbsp;·&nbsp;<span id="slotPickerTitle" style="font-weight:600;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink-soft);"></span>
       </div>
 
       <div class="slot-legend">
-        <div class="slot-legend-item"><div class="slot-legend-dot available"></div> Available</div>
+        <div class="slot-legend-item"><div class="slot-legend-dot available"></div> Available (your type)</div>
         <div class="slot-legend-item"><div class="slot-legend-dot occupied"></div> Occupied</div>
         <div class="slot-legend-item"><div class="slot-legend-dot reserved"></div> Reserved</div>
+        <div class="slot-legend-item"><div class="slot-legend-dot wrong-type"></div> Other vehicle type</div>
         <div class="slot-legend-item"><div class="slot-legend-dot selected"></div> Your pick</div>
       </div>
 
@@ -252,20 +350,21 @@
       </div>
     </div>
 
-    <!-- Step 3: Duration -->
-    <div class="section-label" id="durationLabel" style="display:none;">3 — Choose duration</div>
+    <!-- Step 4: Duration -->
+    <div class="section-label" id="durationLabel" style="display:none;">4 — Choose duration</div>
     <div class="duration-grid" id="durationGrid" style="display:none;">
       <!-- populated by booking.js -->
     </div>
 
-    <!-- Step 4: Payment -->
-    <div class="section-label" id="payLabel" style="display:none;">4 — Payment method</div>
+    <!-- Step 5: Payment -->
+    <div class="section-label" id="payLabel" style="display:none;">5 — Payment method</div>
     <div class="pay-grid" id="payGrid" style="display:none;">
       <button class="pay-card selected" data-method="counter"><span class="sw" style="background:var(--primary)"></span>Pay at Counter (Cash / QR)</button>
       <button class="pay-card" data-method="khalti"><span class="sw" style="background:#5C2D91"></span>Pay with Khalti</button>
     </div>
 
     <div class="summary-card" id="summaryCard" style="display:none;">
+      <div class="summary-row"><span>Vehicle</span><span id="sumVehicle">—</span></div>
       <div class="summary-row"><span>Zone</span><span id="sumZone">—</span></div>
       <div class="summary-row"><span>Slot</span><span id="sumSlot">—</span></div>
       <div class="summary-row"><span>Duration</span><span id="sumDuration">—</span></div>
@@ -358,8 +457,16 @@
         <strong id="confirmSlotName" style="color:#059669;">—</strong>
       </div>
       <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;">
+        <span style="color:#64748b;">Vehicle:</span>
+        <strong id="confirmVehicle" style="color:var(--ink);">—</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;">
         <span style="color:#64748b;">Duration:</span>
         <strong id="confirmDuration" style="color:var(--ink);">—</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;">
+        <span style="color:#64748b;">Valid Until:</span>
+        <strong id="confirmValidUntil" style="color:var(--ink);">—</strong>
       </div>
       <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9;">
         <span style="color:#64748b;">Settlement Method:</span>
@@ -383,7 +490,7 @@
 
 </div>
 
-<script src="api.js"></script>
-<script src="booking.js"></script>
+<script src="api.js?v=4"></script>
+<script src="booking.js?v=2"></script>
 </body>
 </html>

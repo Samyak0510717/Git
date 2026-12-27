@@ -44,17 +44,21 @@ try {
     $code = generate_otp($pdo, $email, $purpose);
     $sendResult = send_gmail_otp($email, $code);
 
-    $response = [
-        'success' => true,
-        'message' => "A 6-digit verification OTP code has been sent to {$email}.",
-    ];
-
-    if (!empty($sendResult['dev_otp'])) {
-        $response['dev_otp'] = $sendResult['dev_otp'];
-        $response['message'] .= " (Dev OTP: {$sendResult['dev_otp']})";
+    if (empty($sendResult['success']) || empty($sendResult['sent'])) {
+        // Remove the unsent OTP so stale codes aren't left around
+        $pdo->prepare("DELETE FROM otp_codes WHERE email = ? AND purpose = ?")->execute([$email, $purpose]);
+        http_response_code(502);
+        echo json_encode([
+            'success' => false,
+            'message' => $sendResult['message'] ?? 'Could not send verification OTP email. Please try again.',
+        ]);
+        exit;
     }
 
-    echo json_encode($response);
+    echo json_encode([
+        'success' => true,
+        'message' => "A 6-digit verification OTP code has been sent to {$email}. Please check your inbox (and Spam folder).",
+    ]);
 } catch (Throwable $e) {
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Failed to generate OTP code. Please try again.']);

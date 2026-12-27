@@ -250,6 +250,47 @@
       box-shadow: 0 0 0 3px rgba(30, 158, 90, 0.15);
     }
 
+    .slot.filtered-out {
+      opacity: 0.28;
+    }
+
+    .vfilter-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .vfilter-btn {
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-soft);
+      cursor: pointer;
+    }
+
+    .vfilter-btn.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+
+    .banner-vtype-badge {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-soft);
+    }
+
     .slot.occupied {
       background: var(--red);
       border-color: transparent;
@@ -496,7 +537,10 @@
       </div>
       <div class="banner-info">
         <div class="banner-title-row">
-          <span class="banner-zone-name" id="bannerZoneName">New Road Multi-Level Plaza</span>
+          <div>
+            <span class="banner-zone-name" id="bannerZoneName">New Road Multi-Level Plaza</span>
+            <span class="banner-vtype-badge" id="bannerZoneType">🛵🚗 Both (2W &amp; 4W)</span>
+          </div>
           <span class="live-dot" style="margin:0;"></span>
         </div>
         <div class="banner-zone-addr" id="bannerZoneAddr">Opposite Dharahara Gate, Pako New Road, Kathmandu</div>
@@ -516,6 +560,13 @@
     </div>
 
     <div class="not-found" id="notFound">Slot not found in this zone.</div>
+
+    <!-- Vehicle type filter -->
+    <div class="vfilter-tabs" id="vehicleFilterTabs">
+      <button type="button" class="vfilter-btn active" data-vfilter="all" onclick="setVehicleFilter('all')">All Slots</button>
+      <button type="button" class="vfilter-btn" data-vfilter="two_wheeler" onclick="setVehicleFilter('two_wheeler')">🛵 Two-Wheeler</button>
+      <button type="button" class="vfilter-btn" data-vfilter="four_wheeler" onclick="setVehicleFilter('four_wheeler')">🚗 Four-Wheeler</button>
+    </div>
 
     <!-- Stats -->
     <div class="stats-bar" id="statsBar"></div>
@@ -541,7 +592,7 @@
 
   </div>
 
-  <script src="api.js"></script>
+  <script src="api.js?v=4"></script>
   <script>
     // ── Mock data (fallback when API is unavailable) ──────────────────
     const ZONE_MOCKS = {
@@ -551,8 +602,8 @@
       4: { name: 'Patan Durbar', totalSlots: 15, occupied: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15], reserved: [12] },
     };
 
-    // Zone tab list (always from this static list — tabs don't require an API call)
-    const ZONES = [
+    // Zone tab list (seeded with fallback, synced live from DB in init())
+    let ZONES = [
       { id: 1, name: 'New Road' },
       { id: 2, name: 'Khusibu' },
       { id: 3, name: 'Baneshwor' },
@@ -561,6 +612,7 @@
 
     // Active state
     let activeZoneId = 1;
+    let activeVehicleFilter = 'all';
     let highlighted = null;
     // Cache for slots per zone: { [zoneId]: Array<{slot_number, slot_id, status}> }
     let slotCache = {};
@@ -608,10 +660,44 @@
       document.getElementById('slotGrid').style.opacity = on ? '0.4' : '1';
     }
 
+    function vehicleTypeLabel(t) {
+      if (t === 'two_wheeler') return 'Two-Wheeler';
+      if (t === 'four_wheeler') return 'Four-Wheeler';
+      return 'Both (2W & 4W)';
+    }
+
+    function zoneTypeBadge(t) {
+      if (t === 'two_wheeler') return '🛵 Two-Wheeler Only';
+      if (t === 'four_wheeler') return '🚗 Four-Wheeler Only';
+      return '🛵🚗 Both (2W & 4W)';
+    }
+
+    function remainingText(endStr) {
+      if (!endStr) return '';
+      var endMs = new Date(endStr.replace(' ', 'T')).getTime();
+      if (isNaN(endMs)) return '';
+      var diffMin = Math.ceil((endMs - Date.now()) / 60000);
+      if (diffMin <= 0) return ' · Re-opening now';
+      if (diffMin < 60) return ' · Opens in ' + diffMin + 'm';
+      var hrs = Math.floor(diffMin / 60);
+      var mins = diffMin % 60;
+      return ' · Opens in ' + hrs + 'h ' + mins + 'm';
+    }
+
+    function setVehicleFilter(filter) {
+      activeVehicleFilter = filter;
+      document.querySelectorAll('#vehicleFilterTabs .vfilter-btn').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.vfilter === filter);
+      });
+      renderStats(activeZoneId);
+      renderGrid(activeZoneId, highlighted);
+    }
+
     function updateZoneBanner(id) {
       var info = ZONE_INFO[id] || ZONE_INFO[1];
       var bannerImg = document.getElementById('bannerImg');
       var bannerName = document.getElementById('bannerZoneName');
+      var bannerType = document.getElementById('bannerZoneType');
       var bannerAddr = document.getElementById('bannerZoneAddr');
       var bannerBook = document.getElementById('bannerBookLink');
 
@@ -620,6 +706,7 @@
         bannerImg.alt = info.name;
       }
       if (bannerName) bannerName.textContent = info.name;
+      if (bannerType) bannerType.textContent = zoneTypeBadge(info.vehicleType || 'both');
       if (bannerAddr) bannerAddr.textContent = info.addr;
       if (bannerBook) bannerBook.href = 'booking.html?zone=' + id;
     }
@@ -637,7 +724,13 @@
       if (data && data.slots) {
         // Live DB data ✓
         slotCache[id] = data.slots;
-        zoneMeta[id] = { name: data.zone_name, totalSlots: data.total_slots };
+        zoneMeta[id] = { name: data.zone_name, totalSlots: data.total_slots, vehicleType: data.vehicle_type || 'both' };
+        if (ZONE_INFO[id]) {
+          if (data.zone_name) ZONE_INFO[id].name = data.zone_name;
+          if (data.location) ZONE_INFO[id].addr = data.location;
+          if (data.vehicle_type) ZONE_INFO[id].vehicleType = data.vehicle_type;
+        }
+        updateZoneBanner(id);
       } else {
         // Fallback to mock
         var m = ZONE_MOCKS[id];
@@ -663,6 +756,7 @@
       var slots = slotCache[id] || [];
       var free = 0, occ = 0, res = 0;
       slots.forEach(function (s) {
+        if (activeVehicleFilter !== 'all' && (s.vehicle_type || 'four_wheeler') !== activeVehicleFilter) return;
         if (s.status === 'free' || s.status === 'available') free++;
         else if (s.status === 'occupied') occ++;
         else if (s.status === 'reserved') res++;
@@ -685,8 +779,10 @@
       slots.forEach(function (s) {
         var n = s.slot_number;
         var status = normStatus(s.status);
-        var cls = (highlight === n) ? 'highlighted' : status;
-        var tip = 'Slot ' + padSlot(n) + ' \u00B7 ' + statusLabel(s.status);
+        var vtype = s.vehicle_type || 'four_wheeler';
+        var dimCls = (activeVehicleFilter !== 'all' && vtype !== activeVehicleFilter) ? ' filtered-out' : '';
+        var cls = ((highlight === n) ? 'highlighted' : status) + dimCls;
+        var tip = 'Slot ' + padSlot(n) + ' \u00B7 ' + vehicleTypeLabel(vtype) + ' \u00B7 ' + statusLabel(s.status) + remainingText(s.reserved_until);
         html += '<div class="slot ' + cls + '" onclick="onSlotClick(' + n + ',\'' + status + '\')">' +
           padSlot(n) +
           '<span class="slot-tooltip">' + tip + '</span>' +
@@ -752,8 +848,29 @@
     });
 
     // ── Init ──────────────────────────────────────────────────────────
-    function init() {
+    async function init() {
       renderTabs();
+      try {
+        var liveZones = await ParkEaseAPI.getZones();
+        if (Array.isArray(liveZones) && liveZones.length > 0) {
+          ZONES = liveZones.map(function (z) { return { id: Number(z.id), name: z.name }; });
+          liveZones.forEach(function (z) {
+            var zid = Number(z.id);
+            if (!ZONE_INFO[zid]) {
+              ZONE_INFO[zid] = { name: z.name, addr: z.location || '', vehicleType: z.vehicleType || 'both', img: 'images/parking-1.jpg' };
+            } else {
+              if (z.name) ZONE_INFO[zid].name = z.name;
+              if (z.location) ZONE_INFO[zid].addr = z.location;
+              if (z.vehicleType) ZONE_INFO[zid].vehicleType = z.vehicleType;
+            }
+          });
+          if (!ZONES.some(function (z) { return z.id === activeZoneId; })) {
+            activeZoneId = ZONES[0].id;
+          }
+          renderTabs();
+        }
+      } catch (_) {}
+
       loadZone(activeZoneId);
 
       // Auto-refresh: reload current zone data every 30 seconds

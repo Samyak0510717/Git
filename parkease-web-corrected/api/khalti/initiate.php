@@ -21,6 +21,23 @@ $token           = $body['token'] ?? null;
 $requestedSlotId = (int) ($body['slot_id'] ?? $body['slot_number'] ?? 0);
 $rawSendTo       = strtolower(trim((string) ($body['send_to_email'] ?? '')));
 
+// ── Validate vehicle type & number ──────────────────────────────────────────
+$vehicleType = strtolower(trim((string) ($body['vehicle_type'] ?? '')));
+if (!in_array($vehicleType, ['two_wheeler', 'four_wheeler'], true)) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'message' => 'Please select a vehicle type (Two-Wheeler or Four-Wheeler).']);
+    exit;
+}
+
+$vehicleInfo = normalize_vehicle_number($body['vehicle_number'] ?? '');
+if (!$vehicleInfo['valid']) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'message' => 'Please enter a valid vehicle number (e.g. BA 12 PA 3456).']);
+    exit;
+}
+$vehicleNumber = $vehicleInfo['display'];
+$vehicleKey    = $vehicleInfo['key'];
+
 // ── Validate email ──────────────────────────────────────────────────────────
 if (empty($rawSendTo) || !filter_var($rawSendTo, FILTER_VALIDATE_EMAIL)) {
     http_response_code(422);
@@ -84,9 +101,36 @@ if (empty($khaltiKey)) {
 try {
     $pdo->beginTransaction();
 
+    release_expired_bookings($pdo);
+
+    // Block duplicate active booking for the same vehicle number
+    $dupStmt = $pdo->prepare(
+        "SELECT b.token, b.end_time, z.zone_name
+         FROM bookings b
+         JOIN slots s ON s.slot_id = b.slot_id
+         JOIN zones z ON z.zone_id = s.zone_id
+         WHERE b.vehicle_key = ?
+           AND b.status = 'active'
+           AND b.end_time > NOW()
+         LIMIT 1
+         FOR UPDATE"
+    );
+    $dupStmt->execute([$vehicleKey]);
+    $existing = $dupStmt->fetch(PDO::FETCH_ASSOC);
+    if ($existing) {
+        $pdo->rollBack();
+        $untilText = date('g:i A', strtotime($existing['end_time']));
+        http_response_code(409);
+        echo json_encode([
+            'success' => false,
+            'message' => "Vehicle {$vehicleNumber} already has an active booking (Token {$existing['token']} at {$existing['zone_name']} until {$untilText}). You cannot book another slot until it expires or is cancelled."
+        ]);
+        exit;
+    }
+
     // Lock the requested slot
     if ($requestedSlotId > 0) {
-        $stmt = $pdo->prepare("SELECT slot_id, status FROM slots WHERE slot_id = ? AND zone_id = ? FOR UPDATE");
+        $stmt = $pdo->prepare("SELECT slot_id, status, vehicle_type FROM slots WHERE slot_id = ? AND zone_id = ? FOR UPDATE");
         $stmt->execute([$requestedSlotId, $zoneId]);
         $slot = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$slot || strtolower($slot['status']) !== 'free') {
@@ -95,14 +139,22 @@ try {
             echo json_encode(['success' => false, 'message' => 'The selected slot is no longer available. Please pick another.']);
             exit;
         }
+        if ($slot['vehicle_type'] !== $vehicleType) {
+            $pdo->rollBack();
+            $expected = vehicle_type_label($slot['vehicle_type']);
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => "This slot is reserved for {$expected} parking only."]);
+            exit;
+        }
     } else {
-        $stmt = $pdo->prepare("SELECT slot_id, status FROM slots WHERE zone_id = ? AND status = 'free' LIMIT 1 FOR UPDATE");
-        $stmt->execute([$zoneId]);
+        $stmt = $pdo->prepare("SELECT slot_id, status, vehicle_type FROM slots WHERE zone_id = ? AND status = 'free' AND vehicle_type = ? LIMIT 1 FOR UPDATE");
+        $stmt->execute([$zoneId, $vehicleType]);
         $slot = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$slot) {
             $pdo->rollBack();
+            $typeLabel = vehicle_type_label($vehicleType);
             http_response_code(409);
-            echo json_encode(['success' => false, 'message' => 'No free slots left in this zone.']);
+            echo json_encode(['success' => false, 'message' => "No free {$typeLabel} slots left in this zone."]);
             exit;
         }
     }
@@ -110,14 +162,19 @@ try {
     // Reserve the slot
     $pdo->prepare("UPDATE slots SET status = 'reserved' WHERE slot_id = ?")->execute([$slot['slot_id']]);
 
-    // Create booking
+    // Create booking using MySQL NOW()/DATE_ADD()
     $bookingToken = 'PE-' . random_int(100000, 999999);
-    $start = date('Y-m-d H:i:s');
-    $end   = date('Y-m-d H:i:s', time() + $hours * 3600);
 
-    $stmt = $pdo->prepare('INSERT INTO bookings (user_id, slot_id, start_time, end_time, token) VALUES (?, ?, ?, ?, ?)');
-    $stmt->execute([$user['user_id'], $slot['slot_id'], $start, $end, $bookingToken]);
+    $stmt = $pdo->prepare(
+        'INSERT INTO bookings (user_id, slot_id, vehicle_type, vehicle_number, vehicle_key, start_time, end_time, token)
+         VALUES (?, ?, ?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL ? HOUR), ?)'
+    );
+    $stmt->execute([$user['user_id'], $slot['slot_id'], $vehicleType, $vehicleNumber, $vehicleKey, $hours, $bookingToken]);
     $bookingId = $pdo->lastInsertId();
+
+    $timeStmt = $pdo->prepare('SELECT end_time FROM bookings WHERE booking_id = ?');
+    $timeStmt->execute([$bookingId]);
+    $endTime = $timeStmt->fetchColumn();
 
     // Create a pending payment record
     $pdo->prepare("INSERT INTO payments (booking_id, method, amount, status) VALUES (?, 'khalti', ?, 'pending')")
@@ -163,12 +220,14 @@ curl_setopt_array($ch, [
         'Content-Type: application/json',
     ],
     CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CONNECTTIMEOUT => 8,
     CURLOPT_TIMEOUT        => 15,
     CURLOPT_SSL_VERIFYPEER => true,
 ]);
-$response = curl_exec($ch);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$curlErr  = curl_error($ch);
+$response  = curl_exec($ch);
+$httpCode  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$curlErrno = curl_errno($ch);
+$curlErr   = curl_error($ch);
 curl_close($ch);
 
 if ($curlErr) {
@@ -176,8 +235,15 @@ if ($curlErr) {
     $pdo->prepare("UPDATE slots SET status = 'free' WHERE slot_id = ?")->execute([$slot['slot_id']]);
     $pdo->prepare("UPDATE bookings SET status = 'cancelled' WHERE booking_id = ?")->execute([$bookingId]);
     $pdo->prepare("UPDATE payments SET status = 'failed' WHERE booking_id = ?")->execute([$bookingId]);
+    error_log("Khalti initiate cURL error ({$curlErrno}) [{$khaltiBase}]: {$curlErr}");
+
+    $hostLabel = $khaltiEnv === 'live' ? 'Khalti (khalti.com)' : 'Khalti sandbox (dev.khalti.com)';
+    $msg = $curlErrno === 28
+        ? "Could not reach {$hostLabel} — connection timed out. The sandbox server may be down or blocked on this network. Please try again later or choose Pay at Counter."
+        : "Could not reach {$hostLabel} (error {$curlErrno}). Please try again later or choose Pay at Counter.";
+
     http_response_code(502);
-    echo json_encode(['success' => false, 'message' => 'Could not reach Khalti servers. Please try again.']);
+    echo json_encode(['success' => false, 'message' => $msg]);
     exit;
 }
 
@@ -185,11 +251,14 @@ $khaltiResult = json_decode($response, true);
 
 if ($httpCode === 200 && !empty($khaltiResult['payment_url'])) {
     echo json_encode([
-        'success'       => true,
-        'payment_url'   => $khaltiResult['payment_url'],
-        'pidx'          => $khaltiResult['pidx'] ?? '',
-        'booking_token' => $bookingToken,
-        'amount'        => $amount,
+        'success'        => true,
+        'payment_url'    => $khaltiResult['payment_url'],
+        'pidx'           => $khaltiResult['pidx'] ?? '',
+        'booking_token'  => $bookingToken,
+        'amount'         => $amount,
+        'vehicle_type'   => $vehicleType,
+        'vehicle_number' => $vehicleNumber,
+        'end_time'       => $endTime ?: null,
     ]);
 } else {
     // Khalti rejected — undo the booking

@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
-<link rel="stylesheet" href="admin-dashboard.css">
+<link rel="stylesheet" href="admin-dashboard.css?v=3">
 </head>
 <body>
 
@@ -22,10 +22,10 @@
 <div class="dash-shell">
   <div class="dash-top">
     <div>
-      <h1>New Road — admin dashboard</h1>
-      <p>Live occupancy, today's earnings, and pricing controls.</p>
+      <h1>ParkEase — admin dashboard</h1>
+      <p>Live occupancy, today's earnings, locations, and pricing controls.</p>
     </div>
-    <button class="logout-btn" id="logoutBtn">Log out</button>
+    <button class="logout-btn" id="logoutBtn" type="button">Log out</button>
   </div>
 
   <div class="stat-cards">
@@ -49,14 +49,25 @@
   <div class="section-title">Recent bookings</div>
   <table class="bookings-table">
     <thead>
-      <tr><th>Token</th><th>Zone</th><th>Duration</th><th>Amount</th><th>Status</th><th>Actions</th></tr>
+      <tr><th>Token</th><th>Zone</th><th>Vehicle</th><th>Duration</th><th>Valid Until</th><th>Amount</th><th>Status</th><th>Actions</th></tr>
     </thead>
     <tbody id="bookingsBody">
-      <tr><td colspan="5" style="text-align:center; color:var(--ink-soft);">Loading…</td></tr>
+      <tr><td colspan="8" style="text-align:center; color:var(--ink-soft);">Loading…</td></tr>
     </tbody>
   </table>
 
-  <div class="section-title">Pricing</div>
+  <div class="section-title">Locations</div>
+  <div class="locations-card" id="locationsCard">
+    <p style="font-size:13.5px; color:var(--slate-500);">Loading locations…</p>
+  </div>
+  <div class="locations-actions">
+    <button class="btn-primary" id="changeLocationsBtn" type="button">Change locations</button>
+    <button class="btn-primary" id="saveLocationsBtn" type="button" hidden>Save location changes</button>
+    <button class="logout-btn" id="cancelLocationsBtn" type="button" hidden>Cancel</button>
+  </div>
+  <div class="status-banner" id="locationsBanner"></div>
+
+  <div class="section-title" style="margin-top:36px;">Pricing</div>
   <div class="rate-card" id="rateCard">
     <!-- populated by admin-dashboard.js -->
   </div>
@@ -64,7 +75,7 @@
   <div class="status-banner" id="rateBanner"></div>
 </div>
 
-<script src="api.js"></script>
-<script src="admin-dashboard.js"></script>
+<script src="api.js?v=4"></script>
+<script src="admin-dashboard.js?v=3"></script>
 </body>
 </html>

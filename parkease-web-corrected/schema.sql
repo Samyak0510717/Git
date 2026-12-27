@@ -34,29 +34,35 @@ CREATE TABLE otp_codes (
 );
 
 CREATE TABLE zones (
-  zone_id     INT AUTO_INCREMENT PRIMARY KEY,
-  zone_name   VARCHAR(100) NOT NULL,
-  location    VARCHAR(150) DEFAULT NULL,
-  total_slots INT NOT NULL DEFAULT 0
+  zone_id      INT AUTO_INCREMENT PRIMARY KEY,
+  zone_name    VARCHAR(100) NOT NULL,
+  location     VARCHAR(150) DEFAULT NULL,
+  vehicle_type ENUM('both','two_wheeler','four_wheeler') NOT NULL DEFAULT 'both',
+  total_slots  INT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE slots (
-  slot_id     INT AUTO_INCREMENT PRIMARY KEY,
-  zone_id     INT NOT NULL,
-  status      ENUM('free','reserved','occupied') NOT NULL DEFAULT 'free',
-  hourly_rate DECIMAL(8,2) NOT NULL DEFAULT 40.00,
+  slot_id      INT AUTO_INCREMENT PRIMARY KEY,
+  zone_id      INT NOT NULL,
+  vehicle_type ENUM('two_wheeler','four_wheeler') NOT NULL DEFAULT 'four_wheeler',
+  status       ENUM('free','reserved','occupied') NOT NULL DEFAULT 'free',
+  hourly_rate  DECIMAL(8,2) NOT NULL DEFAULT 40.00,
   FOREIGN KEY (zone_id) REFERENCES zones(zone_id) ON DELETE CASCADE
 );
 
 CREATE TABLE bookings (
-  booking_id  INT AUTO_INCREMENT PRIMARY KEY,
-  user_id     INT NOT NULL,
-  slot_id     INT NOT NULL,
-  start_time  DATETIME NOT NULL,
-  end_time    DATETIME NOT NULL,
-  token       VARCHAR(20) NOT NULL UNIQUE,
-  status      ENUM('active','completed','cancelled') NOT NULL DEFAULT 'active',
-  created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+  booking_id     INT AUTO_INCREMENT PRIMARY KEY,
+  user_id        INT NOT NULL,
+  slot_id        INT NOT NULL,
+  vehicle_type   ENUM('two_wheeler','four_wheeler') NOT NULL DEFAULT 'four_wheeler',
+  vehicle_number VARCHAR(30) DEFAULT NULL,
+  vehicle_key    VARCHAR(30) DEFAULT NULL,
+  start_time     DATETIME NOT NULL,
+  end_time       DATETIME NOT NULL,
+  token          VARCHAR(20) NOT NULL UNIQUE,
+  status         ENUM('active','completed','cancelled') NOT NULL DEFAULT 'active',
+  created_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_bookings_vehicle_active (vehicle_key, status, end_time),
   FOREIGN KEY (user_id) REFERENCES users(user_id),
   FOREIGN KEY (slot_id) REFERENCES slots(slot_id)
 );
@@ -93,8 +99,12 @@ INSERT INTO seed_numbers (n) VALUES
   (31),(32),(33),(34),(35),(36),(37),(38),(39),(40),
   (41),(42),(43),(44),(45),(46),(47),(48),(49),(50);
 
-INSERT INTO slots (zone_id)
-SELECT z.zone_id
+INSERT INTO slots (zone_id, vehicle_type)
+SELECT z.zone_id,
+       CASE
+         WHEN n.n <= CEIL(z.total_slots / 2) THEN 'two_wheeler'
+         ELSE 'four_wheeler'
+       END
 FROM zones AS z
 JOIN seed_numbers AS n
   ON n.n <= CASE z.zone_name

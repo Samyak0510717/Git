@@ -19,9 +19,20 @@ use PHPMailer\PHPMailer\Exception;
  * @param int    $hours        Duration in hours
  * @return bool  True if sent, false on failure
  */
-function send_booking_email(string $toEmail, string $bookingToken, string $zoneName, string $slotLabel, $amount, int $hours, string $paymentMethod = 'counter'): bool {
-    $gmailUser = getenv('GMAIL_USER') ?: getenv('GMAIL_SENDER_EMAIL') ?: '';
-    $gmailPass = getenv('GMAIL_APP_PASSWORD') ?: '';
+function send_booking_email(
+    string $toEmail,
+    string $bookingToken,
+    string $zoneName,
+    string $slotLabel,
+    $amount,
+    int $hours,
+    string $paymentMethod = 'counter',
+    string $vehicleNumber = '',
+    string $vehicleTypeLabel = '',
+    ?string $endTime = null
+): bool {
+    $gmailUser = trim((string) (getenv('GMAIL_USER') ?: getenv('GMAIL_SENDER_EMAIL') ?: ''));
+    $gmailPass = preg_replace('/\s+/', '', (string) (getenv('GMAIL_APP_PASSWORD') ?: ''));
 
     // If SMTP credentials not configured, succeed gracefully in demo mode
     if (empty($gmailUser) || empty($gmailPass)) {
@@ -32,6 +43,20 @@ function send_booking_email(string $toEmail, string $bookingToken, string $zoneN
     $paymentLabels = ['khalti' => 'Paid via Khalti ✓', 'cash' => 'Cash on Arrival', 'qr' => 'Gate Counter QR'];
     $paymentLabel = $paymentLabels[$paymentMethod] ?? 'Pay at Counter / Cash';
 
+
+    $vehicleRowHtml = '';
+    $vehicleText = '';
+    if ($vehicleNumber !== '') {
+        $vLabel = $vehicleTypeLabel ? " ({$vehicleTypeLabel})" : '';
+        $safeNum = htmlspecialchars($vehicleNumber . $vLabel, ENT_QUOTES, 'UTF-8');
+        $vehicleRowHtml .= "<tr><td>Vehicle</td><td>{$safeNum}</td></tr>";
+        $vehicleText .= "Vehicle: {$vehicleNumber}{$vLabel}\n";
+    }
+    if ($endTime) {
+        $safeEnd = htmlspecialchars(date('M j, Y g:i A', strtotime($endTime)), ENT_QUOTES, 'UTF-8');
+        $vehicleRowHtml .= "<tr><td>Valid Until</td><td>{$safeEnd}</td></tr>";
+        $vehicleText .= "Valid Until: " . date('M j, Y g:i A', strtotime($endTime)) . "\n";
+    }
 
     $mail = new PHPMailer(true);
 
@@ -92,6 +117,7 @@ function send_booking_email(string $toEmail, string $bookingToken, string $zoneN
         <table>
           <tr><td>Zone</td><td>{$zoneName}</td></tr>
           <tr><td>Slot</td><td>{$slotLabel}</td></tr>
+          {$vehicleRowHtml}
           <tr><td>Duration</td><td>{$hours} hour(s)</td></tr>
           <tr><td>Payment</td><td>{$paymentLabel}</td></tr>
         </table>
@@ -114,6 +140,7 @@ HTML;
             . "Entry Token: {$bookingToken}\n"
             . "Zone: {$zoneName}\n"
             . "Slot: {$slotLabel}\n"
+            . $vehicleText
             . "Duration: {$hours} hour(s)\n"
             . "Amount: NPR {$amount}\n\n"
             . "Present this token at the parking entry gate.\n"

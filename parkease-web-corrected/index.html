@@ -69,10 +69,10 @@
               <div class="finder-input-wrap">
                 <span class="finder-icon">📍</span>
                 <select class="finder-select" id="heroZoneSelect" aria-label="Select Parking Zone">
-                  <option value="New Road">New Road Multi-Level Plaza (14 free)</option>
-                  <option value="Baneshwor">Baneshwor Commercial Hub (28 free)</option>
-                  <option value="Khusibu">Khusibu Ringroad Station (8 free)</option>
-                  <option value="Patan Durbar">Patan Durbar Heritage Zone (4 free)</option>
+                  <option value="New Road" data-zone-id="1">New Road Multi-Level Plaza (14 free)</option>
+                  <option value="Baneshwor" data-zone-id="3">Baneshwor Commercial Hub (28 free)</option>
+                  <option value="Khusibu" data-zone-id="2">Khusibu Ringroad Station (8 free)</option>
+                  <option value="Patan Durbar" data-zone-id="4">Patan Durbar Heritage Zone (4 free)</option>
                 </select>
               </div>
               <a href="booking.html" class="btn btn-primary" id="heroFindBtn">
@@ -82,10 +82,10 @@
 
             <div class="quick-pills">
               <span>Popular:</span>
-              <button type="button" class="quick-pill-btn" onclick="selectQuickZone('New Road')">New Road</button>
-              <button type="button" class="quick-pill-btn" onclick="selectQuickZone('Baneshwor')">Baneshwor</button>
-              <button type="button" class="quick-pill-btn" onclick="selectQuickZone('Patan Durbar')">Patan Durbar</button>
-              <button type="button" class="quick-pill-btn" onclick="selectQuickZone('Khusibu')">Khusibu</button>
+              <button type="button" class="quick-pill-btn" data-zone-id="1" onclick="selectQuickZone(this.textContent)">New Road</button>
+              <button type="button" class="quick-pill-btn" data-zone-id="3" onclick="selectQuickZone(this.textContent)">Baneshwor</button>
+              <button type="button" class="quick-pill-btn" data-zone-id="4" onclick="selectQuickZone(this.textContent)">Patan Durbar</button>
+              <button type="button" class="quick-pill-btn" data-zone-id="2" onclick="selectQuickZone(this.textContent)">Khusibu</button>
             </div>
           </div>
 
@@ -118,7 +118,7 @@
           <div class="radar-body">
             <div class="radar-zones-list">
               <!-- Zone 1 -->
-              <div class="radar-zone-card" onclick="openPhotoModal(1)" title="Click to view live location photos">
+              <div class="radar-zone-card" data-zone-id="1" onclick="openPhotoModal(1)" title="Click to view live location photos">
                 <div class="zone-thumb-wrap">
                   <img src="images/parking-2.jpg" alt="New Road Plaza Parking Bay">
                 </div>
@@ -130,7 +130,7 @@
                   <div class="zone-meta-row">
                     <span class="zone-rate">NPR 25/hr</span>
                     <span>•</span>
-                    <span>Dharahara East Gate</span>
+                    <span class="zone-loc-text">Dharahara East Gate</span>
                   </div>
                   <div class="view-photo-pill">📸 View Live Photos</div>
                 </div>
@@ -143,7 +143,7 @@
               </div>
 
               <!-- Zone 2 -->
-              <div class="radar-zone-card" onclick="openPhotoModal(3)" title="Click to view live location photos">
+              <div class="radar-zone-card" data-zone-id="3" onclick="openPhotoModal(3)" title="Click to view live location photos">
                 <div class="zone-thumb-wrap">
                   <img src="images/parking-3.jpg" alt="Baneshwor Hub Parking Bay">
                 </div>
@@ -155,7 +155,7 @@
                   <div class="zone-meta-row">
                     <span class="zone-rate">NPR 25/hr</span>
                     <span>•</span>
-                    <span>Opposite Eyeplex Mall</span>
+                    <span class="zone-loc-text">Opposite Eyeplex Mall</span>
                   </div>
                   <div class="view-photo-pill">📸 View Live Photos</div>
                 </div>
@@ -168,7 +168,7 @@
               </div>
 
               <!-- Zone 3 -->
-              <div class="radar-zone-card" onclick="openPhotoModal(4)" title="Click to view live location photos">
+              <div class="radar-zone-card" data-zone-id="4" onclick="openPhotoModal(4)" title="Click to view live location photos">
                 <div class="zone-thumb-wrap">
                   <img src="images/parking-4.jpg" alt="Patan Durbar Heritage Lot">
                 </div>
@@ -180,7 +180,7 @@
                   <div class="zone-meta-row">
                     <span class="zone-rate">NPR 30/hr</span>
                     <span>•</span>
-                    <span>Mangal Bazaar Side</span>
+                    <span class="zone-loc-text">Mangal Bazaar Side</span>
                   </div>
                   <div class="view-photo-pill">📸 View Live Photos</div>
                 </div>
@@ -193,7 +193,7 @@
               </div>
 
               <!-- Zone 4 -->
-              <div class="radar-zone-card" onclick="openPhotoModal(2)" title="Click to view live location photos">
+              <div class="radar-zone-card" data-zone-id="2" onclick="openPhotoModal(2)" title="Click to view live location photos">
                 <div class="zone-thumb-wrap">
                   <img src="images/parking-1.jpg" alt="Khusibu Station Parking Bay">
                 </div>
@@ -205,7 +205,7 @@
                   <div class="zone-meta-row">
                     <span class="zone-rate">NPR 20/hr</span>
                     <span>•</span>
-                    <span>Near Link Road</span>
+                    <span class="zone-loc-text">Near Link Road</span>
                   </div>
                   <div class="view-photo-pill">📸 View Live Photos</div>
                 </div>
@@ -345,7 +345,7 @@
             </thead>
             <tbody>
               <tr>
-                <td class="zone-col">
+                <td class="zone-col" data-zone-id="1">
                   <strong>New Road Multi-Level Plaza</strong>
                   <span>Opposite Dharahara Gate, Kathmandu</span>
                 </td>
@@ -356,7 +356,7 @@
                 <td><span class="status-badge-inline badge-open">● Open &amp; Monitored</span></td>
               </tr>
               <tr>
-                <td class="zone-col">
+                <td class="zone-col" data-zone-id="3">
                   <strong>Baneshwor Commercial Hub</strong>
                   <span>Shankhamul Road junction, Baneshwor</span>
                 </td>
@@ -367,7 +367,7 @@
                 <td><span class="status-badge-inline badge-open">● Open &amp; Monitored</span></td>
               </tr>
               <tr>
-                <td class="zone-col">
+                <td class="zone-col" data-zone-id="4">
                   <strong>Patan Durbar Heritage Zone</strong>
                   <span>Mangal Bazaar Outer Ring, Lalitpur</span>
                 </td>
@@ -378,7 +378,7 @@
                 <td><span class="status-badge-inline badge-open">● Open &amp; Monitored</span></td>
               </tr>
               <tr>
-                <td class="zone-col">
+                <td class="zone-col" data-zone-id="2">
                   <strong>Khusibu Ringroad Station</strong>
                   <span>Nayabazar - Khusibu Link corridor</span>
                 </td>
@@ -466,10 +466,10 @@
       <div class="footer-col">
         <h4>Locations</h4>
         <ul>
-          <li><a href="slot-status.html">New Road Plaza</a></li>
-          <li><a href="slot-status.html">Baneshwor Hub</a></li>
-          <li><a href="slot-status.html">Patan Durbar Lot</a></li>
-          <li><a href="slot-status.html">Khusibu Corridor</a></li>
+          <li><a href="slot-status.html" data-zone-id="1">New Road Plaza</a></li>
+          <li><a href="slot-status.html" data-zone-id="3">Baneshwor Hub</a></li>
+          <li><a href="slot-status.html" data-zone-id="4">Patan Durbar Lot</a></li>
+          <li><a href="slot-status.html" data-zone-id="2">Khusibu Corridor</a></li>
         </ul>
       </div>
 
@@ -550,6 +550,7 @@
     </div>
   </div>
 
+  <script src="api.js"></script>
   <script>
     // Live Zone Data with Photos
     const LOCATION_DATA = {
@@ -682,6 +683,69 @@
         btn.classList.add('active');
       });
     });
+
+    // Sync zone names, locations, and free-slot counts from the API/DB
+    async function syncLiveZones() {
+      if (typeof ParkEaseAPI === 'undefined') return;
+      try {
+        const liveZones = await ParkEaseAPI.getZones();
+        if (!Array.isArray(liveZones) || liveZones.length === 0) return;
+
+        liveZones.forEach(z => {
+          const id = Number(z.id);
+          const name = z.name;
+          const loc = z.location || '';
+          const free = Number(z.freeSlots);
+          const total = Number(z.totalSlots);
+
+          if (LOCATION_DATA[id]) {
+            if (name) LOCATION_DATA[id].name = name;
+            if (loc) LOCATION_DATA[id].address = loc;
+            if (!Number.isNaN(free)) LOCATION_DATA[id].free = free;
+            if (!Number.isNaN(total)) LOCATION_DATA[id].total = total;
+          }
+
+          const opt = document.querySelector(`#heroZoneSelect option[data-zone-id="${id}"]`);
+          if (opt && name) {
+            opt.value = name;
+            opt.textContent = `${name} (${free} free)`;
+          }
+
+          const pill = document.querySelector(`.quick-pill-btn[data-zone-id="${id}"]`);
+          if (pill && name) pill.textContent = name;
+
+          const card = document.querySelector(`.radar-zone-card[data-zone-id="${id}"]`);
+          if (card) {
+            const nameEl = card.querySelector('.zone-name-text');
+            const locEl = card.querySelector('.zone-loc-text');
+            const availEl = card.querySelector('.zone-avail-badge');
+            const fillEl = card.querySelector('.zone-progress-fill');
+            if (nameEl && name) nameEl.textContent = name;
+            if (locEl && loc) locEl.textContent = loc;
+            if (availEl && !Number.isNaN(free)) {
+              availEl.textContent = `${free} Free`;
+              availEl.className = `zone-avail-badge ${free <= 4 ? 'avail-med' : 'avail-high'}`;
+            }
+            if (fillEl && total > 0) {
+              fillEl.style.width = `${Math.max(4, Math.min(100, Math.round((free / total) * 100)))}%`;
+            }
+          }
+
+          const td = document.querySelector(`.rate-table td.zone-col[data-zone-id="${id}"]`);
+          if (td) {
+            const strongEl = td.querySelector('strong');
+            const spanEl = td.querySelector('span');
+            if (strongEl && name) strongEl.textContent = name;
+            if (spanEl && loc) spanEl.textContent = loc;
+          }
+
+          const footerLink = document.querySelector(`.footer-col a[data-zone-id="${id}"]`);
+          if (footerLink && name) footerLink.textContent = name;
+        });
+      } catch (_) {}
+    }
+
+    syncLiveZones();
   </script>
 </body>
 </html>

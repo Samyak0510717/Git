@@ -43,48 +43,54 @@ function verify_otp($pdo, $email, $code, $purpose) {
 
 function send_gmail_otp($toEmail, $codeOrMessage, $subject = 'ParkEase Gmail Verification Code', $bodyMessage = null) {
     $toEmail = strtolower(trim($toEmail));
-    $gmailUser = getenv('GMAIL_USER') ?: getenv('GMAIL_SENDER_EMAIL') ?: '';
-    $gmailPass = trim((string) (getenv('GMAIL_APP_PASSWORD') ?: ''));
+    $gmailUser = trim((string) (getenv('GMAIL_USER') ?: getenv('GMAIL_SENDER_EMAIL') ?: ''));
+    $gmailPass = preg_replace('/\s+/', '', (string) (getenv('GMAIL_APP_PASSWORD') ?: ''));
+    $smtpHost = trim((string) (getenv('SMTP_HOST') ?: 'smtp.gmail.com'));
+    $smtpPort = (int) (getenv('SMTP_PORT') ?: 587);
 
     $content = $bodyMessage !== null
         ? $bodyMessage
         : "Your ParkEase Gmail verification code is: {$codeOrMessage}\n\nThis code will expire in 10 minutes. Do not share this code with anyone.";
 
-    // Attempt real SMTP send if credentials are configured
-    if (!empty($gmailUser) && !empty($gmailPass)) {
-        try {
-            $mail = new PHPMailer(true);
-            $mail->isSMTP();
-            $mail->Host       = 'smtp.gmail.com';
-            $mail->SMTPAuth   = true;
-            $mail->Username   = $gmailUser;
-            $mail->Password   = $gmailPass;
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-            $mail->Port       = 587;
-
-            $mail->setFrom($gmailUser, 'ParkEase');
-            $mail->addAddress($toEmail);
-            $mail->isHTML(false);
-            $mail->Subject = $subject;
-            $mail->Body    = $content;
-
-            $mail->send();
-
-            return [
-                'success' => true,
-                'message' => 'Email sent via Gmail SMTP.',
-                'sent'    => true
-            ];
-        } catch (Exception $e) {
-            error_log("send_gmail_otp SMTP failed: " . $e->getMessage());
-        }
+    if (empty($gmailUser) || empty($gmailPass)) {
+        error_log("send_gmail_otp failed: Gmail SMTP credentials are missing in .env");
+        return [
+            'success' => false,
+            'message' => 'Email service is not configured on the server. Please check GMAIL_USER and GMAIL_APP_PASSWORD in .env.',
+            'sent'    => false,
+        ];
     }
 
-    // Fallback: dev mode — return OTP in response so registration still works locally
-    return [
-        'success' => true,
-        'message' => 'Gmail OTP generated successfully (Development Mode — SMTP not configured).',
-        'sent'    => false,
-        'dev_otp' => $bodyMessage !== null ? null : $codeOrMessage
-    ];
+    try {
+        $mail = new PHPMailer(true);
+        $mail->isSMTP();
+        $mail->Host       = $smtpHost;
+        $mail->SMTPAuth   = true;
+        $mail->Username   = $gmailUser;
+        $mail->Password   = $gmailPass;
+        $mail->SMTPSecure = $smtpPort === 465 ? PHPMailer::ENCRYPTION_SMTPS : PHPMailer::ENCRYPTION_STARTTLS;
+        $mail->Port       = $smtpPort;
+        $mail->Timeout    = 15;
+
+        $mail->setFrom($gmailUser, 'ParkEase');
+        $mail->addAddress($toEmail);
+        $mail->isHTML(false);
+        $mail->Subject = $subject;
+        $mail->Body    = $content;
+
+        $mail->send();
+
+        return [
+            'success' => true,
+            'message' => 'Verification code sent via Gmail SMTP.',
+            'sent'    => true,
+        ];
+    } catch (Exception $e) {
+        error_log("send_gmail_otp SMTP failed: " . $e->getMessage());
+        return [
+            'success' => false,
+            'message' => 'Could not send verification email. Please check SMTP settings and try again.',
+            'sent'    => false,
+        ];
+    }
 }

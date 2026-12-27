@@ -60,9 +60,53 @@ let rates           = []; // fetched from /api/rates.php, falls back to DURATION
 let selectedZone    = null;
 let selectedHours   = null;
 let selectedPayment = 'counter';
+let selectedVehicleType = 'two_wheeler';
 const requestedZoneId = new URLSearchParams(window.location.search).get('zone');
 
+const vehicleTypeGrid = document.getElementById('vehicleTypeGrid');
+const vehicleNumberInput = document.getElementById('vehicleNumberInput');
+
 const PAYMENT_LABELS = { counter: 'Pay at Counter (Cash/QR)', cash: 'Cash on arrival', khalti: 'Paid via Khalti' };
+const VEHICLE_LABELS = { two_wheeler: 'Two-Wheeler', four_wheeler: 'Four-Wheeler', both: '2W & 4W' };
+
+function isValidVehicleNumber(raw) {
+  const display = (raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  const key = display.replace(/[^A-Z0-9]/g, '');
+  return key.length >= 4 && key.length <= 25 && display.length <= 30 && /\d/.test(key) && /[A-Z]/.test(key);
+}
+
+function formatExpiry(dtStr) {
+  if (!dtStr) return '—';
+  const d = new Date(dtStr.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return dtStr;
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+if (vehicleTypeGrid) {
+  vehicleTypeGrid.querySelectorAll('.vtype-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedVehicleType = btn.dataset.vtype;
+      vehicleTypeGrid.querySelectorAll('.vtype-btn').forEach((b) => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      // Reset selected slot if it doesn't match the new vehicle type
+      selectedSlotId = null;
+      selectedSlotNumber = null;
+      selectedSlotLabel = null;
+      hideLowerSteps();
+      renderZones();
+      if (selectedZone && currentSlots.length > 0) {
+        renderSlotGrid(currentSlots);
+      }
+      updateSummary();
+    });
+  });
+}
+
+if (vehicleNumberInput) {
+  vehicleNumberInput.addEventListener('input', () => {
+    updateSummary();
+  });
+}
 
 // ── Mock slot data (fallback when API unavailable) ──────────────────────────
 const ZONE_SLOT_MOCKS = {
@@ -80,17 +124,46 @@ let currentSlots       = []; // [{id, slot_id, label, slot_number, status}]
 
 // ── Zone rendering ──────────────────────────────────────────────────────────
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderZones() {
-  zoneGrid.innerHTML = zones.map((z) => `
-    <button class="zone-card" data-id="${z.id}">
-      <div class="zname">${z.name}</div>
-      <div class="zfree ${z.freeSlots <= 3 ? 'low' : ''}">${z.freeSlots} of ${z.totalSlots} slots free</div>
+  const activeId = selectedZone ? Number(selectedZone.id) : null;
+  zoneGrid.innerHTML = zones.map((z) => {
+    const zType = z.vehicleType || 'both';
+    const badge = zType === 'two_wheeler' ? '🛵 2W Only' : (zType === 'four_wheeler' ? '🚗 4W Only' : '🛵🚗 2W & 4W');
+    const freeCount = selectedVehicleType === 'two_wheeler' && z.twoWheelerFree !== undefined
+      ? Number(z.twoWheelerFree)
+      : (selectedVehicleType === 'four_wheeler' && z.fourWheelerFree !== undefined
+        ? Number(z.fourWheelerFree)
+        : Number(z.freeSlots));
+    const totalCount = selectedVehicleType === 'two_wheeler' && z.twoWheelerTotal !== undefined
+      ? Number(z.twoWheelerTotal)
+      : (selectedVehicleType === 'four_wheeler' && z.fourWheelerTotal !== undefined
+        ? Number(z.fourWheelerTotal)
+        : Number(z.totalSlots));
+    const vText = selectedVehicleType === 'two_wheeler' ? '2W' : '4W';
+    const isSelected = activeId === Number(z.id);
+
+    return `
+    <button class="zone-card ${isSelected ? 'selected' : ''}" data-id="${Number(z.id)}">
+      <div class="zname">${escapeHtml(z.name)}</div>
+      ${z.location ? `<div class="zloc" style="font-size:12px; color:var(--ink-soft); margin-top:2px;">${escapeHtml(z.location)}</div>` : ''}
+      <span class="zone-vbadge">${badge}</span>
+      <div class="zfree ${freeCount <= 2 ? 'low' : ''}">${freeCount} of ${totalCount} ${vText} slots free</div>
     </button>
-  `).join('');
+  `;
+  }).join('');
 
   zoneGrid.querySelectorAll('.zone-card').forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectedZone = zones.find((z) => z.id === Number(btn.dataset.id));
+      selectedZone = zones.find((z) => Number(z.id) === Number(btn.dataset.id));
       zoneGrid.querySelectorAll('.zone-card').forEach((b) => b.classList.remove('selected'));
       btn.classList.add('selected');
       // Reset slot selection when zone changes
@@ -104,7 +177,7 @@ function renderZones() {
     });
   });
 
-  if (requestedZoneId) {
+  if (requestedZoneId && !selectedZone) {
     const requested = zoneGrid.querySelector(`[data-id="${requestedZoneId}"]`);
     if (requested) requested.click();
   }
@@ -137,17 +210,24 @@ function showSlotSkeleton(count) {
 }
 
 function renderSlotStats(slots) {
-  let free = 0, occ = 0, res = 0;
+  let free = 0, occ = 0, res = 0, other = 0;
   slots.forEach((s) => {
     const st = normStatus(s.status);
+    const vtype = s.vehicle_type || 'four_wheeler';
+    if (vtype !== selectedVehicleType) {
+      other++;
+      return;
+    }
     if (st === 'free' || st === 'available') free++;
     else if (st === 'occupied') occ++;
     else if (st === 'reserved') res++;
   });
+  const label = VEHICLE_LABELS[selectedVehicleType] || '';
   document.getElementById('slotStats').innerHTML =
-    `<div class="slot-stat free">🟢 ${free} Available</div>` +
+    `<div class="slot-stat free">🟢 ${free} ${label} Free</div>` +
     `<div class="slot-stat occupied">🔴 ${occ} Occupied</div>` +
-    (res > 0 ? `<div class="slot-stat reserved">🟡 ${res} Reserved</div>` : '');
+    (res > 0 ? `<div class="slot-stat reserved">🟡 ${res} Reserved</div>` : '') +
+    (other > 0 ? `<div class="slot-stat" style="background:#f1f5f9;color:#475569;">${other} Other Type</div>` : '');
 }
 
 function renderSlotGrid(slots) {
@@ -156,27 +236,33 @@ function renderSlotGrid(slots) {
     const sid    = s.id || s.slot_id;
     const snum   = s.slot_number || sid;
     const label  = s.label || (`Slot ${snum}`);
+    const vtype  = s.vehicle_type || 'four_wheeler';
+    const vShort = vtype === 'two_wheeler' ? 'Two-Wheeler' : 'Four-Wheeler';
     const status = normStatus(s.status);
+    const matchesType = vtype === selectedVehicleType;
     const isSel  = selectedSlotId === sid;
-    const cls    = isSel ? 'selected' : status;
+    const cls    = isSel ? 'selected' : (!matchesType ? 'wrong-type' : status);
     const statusText = { available: 'Available', occupied: 'Occupied', reserved: 'Reserved' }[status] || status;
-    const tip    = `${label} · ${isSel ? 'Selected ✓' : statusText}`;
-    return `<div class="bslot ${cls}" data-slot-id="${sid}" data-slot-num="${snum}" data-label="${label}" data-status="${status}">` +
-           label +
-           `<span class="tip">${tip}</span></div>`;
+    const untilNote = s.reserved_until ? ` (until ${formatExpiry(s.reserved_until)})` : '';
+    const tip    = !matchesType
+      ? `${label} · ${vShort} only`
+      : `${label} · ${vShort} · ${isSel ? 'Selected ✓' : statusText}${untilNote}`;
+    return `<div class="bslot ${cls}" data-slot-id="${sid}" data-slot-num="${snum}" data-label="${escapeHtml(label)}" data-status="${status}" data-vtype="${vtype}">` +
+           escapeHtml(label) +
+           `<span class="tip">${escapeHtml(tip)}</span></div>`;
   }).join('');
   container.innerHTML = `<div class="booking-slot-grid">${html}</div>`;
 
-  // Attach click only to available or currently selected
+  // Attach click only to available slots matching selected vehicle type
   container.querySelectorAll('.bslot').forEach((el) => {
     const status = el.dataset.status;
-    if (status !== 'available') return; // occupied/reserved → not clickable
+    const vtype = el.dataset.vtype;
+    if (status !== 'available' || vtype !== selectedVehicleType) return;
     el.addEventListener('click', () => {
       const sid = Number(el.dataset.slotId);
       const snum = Number(el.dataset.slotNum);
       const label = el.dataset.label;
       if (selectedSlotId === sid) {
-        // Deselect
         selectedSlotId = null;
         selectedSlotNumber = null;
         selectedSlotLabel = null;
@@ -328,6 +414,9 @@ function updateSummary() {
     return;
   }
   const d = rates.find((x) => x.hours === selectedHours);
+  const vNum = vehicleNumberInput ? vehicleNumberInput.value.trim().toUpperCase() : '';
+  const vLabel = VEHICLE_LABELS[selectedVehicleType] || selectedVehicleType;
+  document.getElementById('sumVehicle').textContent  = vNum ? `${vNum} (${vLabel})` : vLabel;
   document.getElementById('sumZone').textContent     = selectedZone.name;
   document.getElementById('sumSlot').textContent     = `Slot ${selectedSlotLabel}`;
   document.getElementById('sumDuration').textContent = d.label;
@@ -341,13 +430,21 @@ function updateSummary() {
 confirmBtn.addEventListener('click', async () => {
   errorBanner.classList.remove('show');
 
+  const vehicleNumber = vehicleNumberInput ? vehicleNumberInput.value.trim().toUpperCase().replace(/\s+/g, ' ') : '';
+  if (!isValidVehicleNumber(vehicleNumber)) {
+    errorBanner.textContent = 'Please enter a valid vehicle number (e.g. BA 12 PA 3456).';
+    errorBanner.classList.add('show');
+    if (vehicleNumberInput) vehicleNumberInput.focus();
+    return;
+  }
+
   if (!selectedZone) {
     errorBanner.textContent = 'Select a parking zone first.';
     errorBanner.classList.add('show');
     return;
   }
   if (!selectedSlotId && !selectedSlotNumber) {
-    errorBanner.textContent = 'Please select an available (green) parking slot.';
+    errorBanner.textContent = 'Please select an available (green) parking slot for your vehicle type.';
     errorBanner.classList.add('show');
     return;
   }
@@ -393,15 +490,19 @@ confirmBtn.addEventListener('click', async () => {
     token,
     sendToEmail: userEmail,
     paymentMethod: selectedPayment,
+    vehicleType: selectedVehicleType,
+    vehicleNumber,
   });
 
   confirmBtn.disabled = false;
   confirmBtn.textContent = 'Confirm & Reserve Slot →';
 
   if (res.success) {
-    // Mark the booked slot as occupied (red) in local data
     const bookedSlot = currentSlots.find(s => (s.id || s.slot_id) === selectedSlotId || s.slot_number === selectedSlotNumber);
-    if (bookedSlot) bookedSlot.status = 'occupied';
+    if (bookedSlot) {
+      bookedSlot.status = 'reserved';
+      if (res.end_time) bookedSlot.reserved_until = res.end_time;
+    }
     const bookedLabel = selectedSlotLabel || `Slot ${selectedSlotNumber}`;
     const bookedZoneName = selectedZone.name;
     const bookedHours = selectedHours;
@@ -412,10 +513,9 @@ confirmBtn.addEventListener('click', async () => {
     selectedSlotLabel = null;
     renderSlotGrid(currentSlots);
 
-    // Brief delay so user sees the slot turn red before switching views
-    await new Promise(r => setTimeout(r, 600));
+    await new Promise(r => setTimeout(r, 400));
 
-    showConfirmationView(res, userEmail, bookedZoneName, bookedLabel, bookedHours, bookedAmount, selectedPayment);
+    showConfirmationView(res, userEmail, bookedZoneName, bookedLabel, bookedHours, bookedAmount, selectedPayment, vehicleNumber, selectedVehicleType);
   } else {
     errorBanner.textContent = res.message || 'Booking failed. Try again.';
     errorBanner.classList.add('show');
@@ -444,12 +544,15 @@ function copyTokenCode() {
 
 // ── Shared confirmation view helper ──────────────────────────────────────────
 
-function showConfirmationView(res, userEmail, zoneName, slotLabel, hours, amount, payMethod) {
+function showConfirmationView(res, userEmail, zoneName, slotLabel, hours, amount, payMethod, vehicleNumber = '', vehicleType = '') {
   selectView.style.display = 'none';
   confirmView.style.display = 'block';
 
   const recipient = res.recipient || userEmail;
   const bookingToken = res.booking_token || res.token || 'PE-' + Math.random().toString(36).substr(2, 6).toUpperCase();
+  const vNum = res.vehicle_number || vehicleNumber || '';
+  const vType = res.vehicle_type || vehicleType || '';
+  const vTypeLabel = VEHICLE_LABELS[vType] || '';
 
   const sentEmailEl = document.getElementById('sentEmail');
   const sentBadgeEl = document.getElementById('sentBadge');
@@ -461,12 +564,16 @@ function showConfirmationView(res, userEmail, zoneName, slotLabel, hours, amount
 
   const confirmZoneEl = document.getElementById('confirmZoneName');
   const confirmSlotEl = document.getElementById('confirmSlotName');
+  const confirmVehicleEl = document.getElementById('confirmVehicle');
   const confirmDurationEl = document.getElementById('confirmDuration');
+  const confirmValidUntilEl = document.getElementById('confirmValidUntil');
   const confirmAmountEl = document.getElementById('confirmTotalAmount');
   const confirmPayEl = document.getElementById('confirmPaymentMethod');
   if (confirmZoneEl) confirmZoneEl.textContent = zoneName;
   if (confirmSlotEl) confirmSlotEl.textContent = slotLabel;
+  if (confirmVehicleEl) confirmVehicleEl.textContent = vNum ? `${vNum}${vTypeLabel ? ' (' + vTypeLabel + ')' : ''}` : '—';
   if (confirmDurationEl) confirmDurationEl.textContent = hours === 24 ? 'Full day (24h)' : `${hours} hour(s)`;
+  if (confirmValidUntilEl) confirmValidUntilEl.textContent = res.end_time ? formatExpiry(res.end_time) : `In ${hours} hour(s)`;
   if (confirmAmountEl) confirmAmountEl.textContent = `NPR ${amount}`;
   if (confirmPayEl) confirmPayEl.textContent = PAYMENT_LABELS[payMethod] || 'Pay at Counter';
 }
@@ -484,6 +591,8 @@ confirmBtn.addEventListener('click', async (e) => {
   e.stopImmediatePropagation();
   errorBanner.classList.remove('show');
 
+  const vehicleNumber = vehicleNumberInput ? vehicleNumberInput.value.trim().toUpperCase().replace(/\s+/g, ' ') : '';
+  if (!isValidVehicleNumber(vehicleNumber)) { errorBanner.textContent = 'Please enter a valid vehicle number (e.g. BA 12 PA 3456).'; errorBanner.classList.add('show'); if (vehicleNumberInput) vehicleNumberInput.focus(); return; }
   if (!selectedZone) { errorBanner.textContent = 'Select a parking zone first.'; errorBanner.classList.add('show'); return; }
   if (!selectedSlotId && !selectedSlotNumber) { errorBanner.textContent = 'Please select an available parking slot.'; errorBanner.classList.add('show'); return; }
   if (!selectedHours) { errorBanner.textContent = 'Select a parking duration before confirming.'; errorBanner.classList.add('show'); return; }
@@ -518,6 +627,8 @@ confirmBtn.addEventListener('click', async (e) => {
     hours: selectedHours,
     token,
     sendToEmail: userEmail,
+    vehicleType: selectedVehicleType,
+    vehicleNumber,
   });
 
   if (res.success && res.payment_url) {
@@ -529,6 +640,9 @@ confirmBtn.addEventListener('click', async (e) => {
       hours: selectedHours,
       amount: res.amount,
       email: userEmail,
+      vehicleType: selectedVehicleType,
+      vehicleNumber,
+      endTime: res.end_time || null,
     }));
     // Redirect to Khalti payment page
     window.location.href = res.payment_url;
@@ -573,7 +687,9 @@ async function handleKhaltiReturn() {
         res.slot_label || ctx.slotLabel || '',
         res.hours || ctx.hours || 0,
         res.amount || ctx.amount || 0,
-        'khalti'
+        'khalti',
+        res.vehicle_number || ctx.vehicleNumber || '',
+        res.vehicle_type || ctx.vehicleType || ''
       );
       return true;
     } else {

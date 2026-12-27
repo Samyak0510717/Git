@@ -1,6 +1,7 @@
 <?php
 // api/slots.php
-// Returns available and occupied slots for a given zone with labels (A1, A2...)
+// Returns available and occupied slots for a given zone with labels (A1, A2...),
+// vehicle_type ('two_wheeler' | 'four_wheeler'), and active booking end_time.
 // GET /api/slots.php?zone_id=1
 
 require_once __DIR__ . '/../db.php';
@@ -19,7 +20,7 @@ if ($zoneId < 1) {
 }
 
 // Fetch zone info
-$stmt = $pdo->prepare("SELECT zone_id, zone_name FROM zones WHERE zone_id = ?");
+$stmt = $pdo->prepare("SELECT zone_id, zone_name, vehicle_type FROM zones WHERE zone_id = ?");
 $stmt->execute([$zoneId]);
 $zone = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -29,8 +30,24 @@ if (!$zone) {
     exit;
 }
 
-// Fetch slots for this zone
-$stmt = $pdo->prepare("SELECT slot_id, status FROM slots WHERE zone_id = ? ORDER BY slot_id ASC");
+// Fetch slots along with any active booking's end_time
+$stmt = $pdo->prepare(
+    "SELECT s.slot_id,
+            s.vehicle_type,
+            s.status,
+            (
+                SELECT b.end_time
+                FROM bookings b
+                WHERE b.slot_id = s.slot_id
+                  AND b.status = 'active'
+                  AND b.end_time > NOW()
+                ORDER BY b.booking_id DESC
+                LIMIT 1
+            ) AS reserved_until
+     FROM slots s
+     WHERE s.zone_id = ?
+     ORDER BY s.slot_id ASC"
+);
 $stmt->execute([$zoneId]);
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -43,11 +60,13 @@ $num = 1;
 foreach ($rows as $row) {
     $label = $prefix . $num;
     $slots[] = [
-        'id'          => (int) $row['slot_id'],
-        'slot_id'     => (int) $row['slot_id'],
-        'label'       => $label,
-        'slot_number' => $num,
-        'status'      => strtolower($row['status']), // 'free', 'reserved', 'occupied'
+        'id'             => (int) $row['slot_id'],
+        'slot_id'        => (int) $row['slot_id'],
+        'label'          => $label,
+        'slot_number'    => $num,
+        'vehicle_type'   => $row['vehicle_type'] ?: 'four_wheeler',
+        'status'         => strtolower($row['status']), // 'free', 'reserved', 'occupied'
+        'reserved_until' => $row['reserved_until'] ?: null,
     ];
     $num++;
 }

@@ -9,9 +9,14 @@ if (!$admin) {
     exit;
 }
 
-$sql = "SELECT b.token AS id, z.zone_name AS zone,
+$sql = "SELECT b.token AS id,
+               z.zone_name AS zone,
+               b.vehicle_type AS vehicleType,
+               b.vehicle_number AS vehicleNumber,
+               b.end_time AS endTime,
                TIMESTAMPDIFF(HOUR, b.start_time, b.end_time) AS hours,
-               p.amount, b.status
+               p.amount,
+               b.status
         FROM bookings b
         JOIN slots s ON s.slot_id = b.slot_id
         JOIN zones z ON z.zone_id = s.zone_id
@@ -25,11 +30,14 @@ $DURATION_LABELS = [1 => '1 hour', 2 => '2 hours', 4 => '4 hours', 24 => 'Full d
 
 $out = array_map(function ($r) use ($DURATION_LABELS) {
     return [
-        'id' => $r['id'],
-        'zone' => $r['zone'],
-        'duration' => $DURATION_LABELS[(int) $r['hours']] ?? $r['hours'] . ' hours',
-        'amount' => (float) $r['amount'],
-        'status' => ucfirst($r['status']),
+        'id'            => $r['id'],
+        'zone'          => $r['zone'],
+        'vehicleType'   => $r['vehicleType'] ?: 'four_wheeler',
+        'vehicleNumber' => $r['vehicleNumber'] ?: '—',
+        'duration'      => $DURATION_LABELS[(int) $r['hours']] ?? $r['hours'] . ' hours',
+        'endTime'       => $r['endTime'],
+        'amount'        => (float) $r['amount'],
+        'status'        => ucfirst($r['status']),
     ];
 }, $rows);
 

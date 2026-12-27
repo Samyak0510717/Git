@@ -35,7 +35,9 @@ const ParkEaseAPI = (() => {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.message || `Request failed (${res.status})`);
+      const err = new Error(body.message || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
     }
     // Guard against non-JSON responses (e.g. raw PHP served by a static server)
     const text = await res.text();
@@ -54,10 +56,10 @@ const ParkEaseAPI = (() => {
   ];
 
   const MOCK_ZONES = [
-    { id: 1, name: 'New Road', freeSlots: 12, totalSlots: 40 },
-    { id: 2, name: 'Khusibu', freeSlots: 3, totalSlots: 20 },
-    { id: 3, name: 'Baneshwor', freeSlots: 27, totalSlots: 50 },
-    { id: 4, name: 'Patan Durbar', freeSlots: 1, totalSlots: 15 },
+    { id: 1, name: 'New Road', location: 'Kathmandu', freeSlots: 12, totalSlots: 40 },
+    { id: 2, name: 'Khusibu', location: 'Kathmandu', freeSlots: 3, totalSlots: 20 },
+    { id: 3, name: 'Baneshwor', location: 'Kathmandu', freeSlots: 27, totalSlots: 50 },
+    { id: 4, name: 'Patan Durbar', location: 'Lalitpur', freeSlots: 1, totalSlots: 15 },
   ];
 
   return {
@@ -88,6 +90,40 @@ const ParkEaseAPI = (() => {
       }
     },
 
+    async updateLocations(token, locations) {
+      try {
+        return await request('/api/admin/update-locations.php', {
+          method: 'POST',
+          body: JSON.stringify({ token, locations }),
+        });
+      } catch (err) {
+        if (err.status) {
+          return { success: false, message: err.message || 'Could not update locations.' };
+        }
+        console.warn('[api] update-locations fallback:', err.message);
+        let baseZones = MOCK_ZONES;
+        try {
+          const saved = JSON.parse(localStorage.getItem('parkease_demo_zones') || 'null');
+          if (Array.isArray(saved) && saved.length > 0) baseZones = saved;
+        } catch (_) {}
+        const updatedZones = baseZones.map((z) => {
+          const match = locations.find((l) => Number(l.id) === Number(z.id));
+          return match
+            ? { ...z, name: match.name, location: match.location }
+            : z;
+        });
+        try {
+          localStorage.setItem('parkease_demo_zones', JSON.stringify(updatedZones));
+        } catch (_) {}
+        return {
+          success: true,
+          demo: true,
+          locations: updatedZones,
+          message: 'Demo mode: locations saved locally (API unavailable).',
+        };
+      }
+    },
+
     async cancelBooking(token, bookingToken) {
       try {
         return await request('/api/admin/cancel-booking.php', {
@@ -107,15 +143,9 @@ const ParkEaseAPI = (() => {
           body: JSON.stringify({ email, purpose }),
         });
       } catch (err) {
-        // Demo mode: simulate OTP sent successfully
-        console.warn('[api] sendGmailOTP demo fallback for:', email);
-        const demoOtp = '123456';
-        sessionStorage.setItem('parkease_demo_otp', demoOtp);
-        sessionStorage.setItem('parkease_demo_otp_email', email);
         return {
-          success: true,
-          message: `[DEMO] Verification code sent to ${email}. Use code: ${demoOtp}`,
-          demo: true
+          success: false,
+          message: err.message || 'Could not send OTP code. Please try again.',
         };
       }
     },
@@ -127,13 +157,10 @@ const ParkEaseAPI = (() => {
           body: JSON.stringify({ email, code, purpose }),
         });
       } catch (err) {
-        // Demo mode: accept any 6-digit code or the stored demo code
-        console.warn('[api] verifyGmailOTP demo fallback for:', email);
-        const storedOtp = sessionStorage.getItem('parkease_demo_otp') || '123456';
-        if (code && code.length >= 6) {
-          return { success: true, message: '[DEMO] OTP verified successfully.', demo: true };
-        }
-        return { success: false, message: 'Invalid OTP code. In demo mode, enter any 6-digit code.' };
+        return {
+          success: false,
+          message: err.message || 'Invalid or expired OTP code.',
+        };
       }
     },
 
@@ -162,15 +189,10 @@ const ParkEaseAPI = (() => {
           body: JSON.stringify({ mode: 'register', name, email, phone, password, otp_code: otpCode }),
         });
       } catch (err) {
-        // Offline / static-server fallback: save user in localStorage
-        const users = JSON.parse(localStorage.getItem('parkease_users') || '[]');
-        if (users.find(u => u.email === email)) {
-          return { success: false, message: 'An account with this email already exists.' };
-        }
-        users.push({ name, email, phone, password });
-        localStorage.setItem('parkease_users', JSON.stringify(users));
-        const token = 'demo-' + Date.now();
-        return { success: true, token, user: { name, email, phone } };
+        return {
+          success: false,
+          message: err.message || 'Could not complete registration. Please check your OTP code and try again.',
+        };
       }
     },
 
@@ -221,6 +243,10 @@ const ParkEaseAPI = (() => {
         return await request('/api/zones.php');
       } catch (err) {
         console.warn('[api] zones fallback:', err.message);
+        try {
+          const saved = JSON.parse(localStorage.getItem('parkease_demo_zones') || 'null');
+          if (Array.isArray(saved) && saved.length > 0) return saved;
+        } catch (_) {}
         return MOCK_ZONES;
       }
     },
@@ -234,7 +260,7 @@ const ParkEaseAPI = (() => {
       }
     },
 
-    async createBooking({ zoneId, slotId, slotNumber, hours, token, sendToEmail, paymentMethod = 'counter' }) {
+    async createBooking({ zoneId, slotId, slotNumber, hours, token, sendToEmail, paymentMethod = 'counter', vehicleType, vehicleNumber }) {
       try {
         return await request('/api/bookings.php', {
           method: 'POST',
@@ -245,11 +271,19 @@ const ParkEaseAPI = (() => {
             hours,
             token,
             send_to_email: sendToEmail,
-            payment_method: paymentMethod
+            payment_method: paymentMethod,
+            vehicle_type: vehicleType,
+            vehicle_number: vehicleNumber,
           }),
         });
       } catch (err) {
-        // Demo mode: generate a booking token locally
+        if (err.status) {
+          return {
+            success: false,
+            message: err.message || 'Booking failed. Please try again.',
+          };
+        }
+        // Offline / static-server demo mode only
         console.warn('[api] createBooking demo fallback');
         const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
         let code = 'PE-';
@@ -257,6 +291,8 @@ const ParkEaseAPI = (() => {
         return {
           success: true,
           booking_token: code,
+          vehicle_type: vehicleType,
+          vehicle_number: vehicleNumber,
           message: `[DEMO] Booking confirmed! Token ${code} sent to ${sendToEmail || 'your email'}.`,
           demo: true
         };
@@ -298,7 +334,7 @@ const ParkEaseAPI = (() => {
 
     // ── Khalti e-Payment v2 ─────────────────────────────────────────────
 
-    async initiateKhaltiPayment({ zoneId, slotId, slotNumber, hours, token, sendToEmail }) {
+    async initiateKhaltiPayment({ zoneId, slotId, slotNumber, hours, token, sendToEmail, vehicleType, vehicleNumber }) {
       try {
         return await request('/api/khalti/initiate.php', {
           method: 'POST',
@@ -309,6 +345,8 @@ const ParkEaseAPI = (() => {
             hours,
             token,
             send_to_email: sendToEmail,
+            vehicle_type: vehicleType,
+            vehicle_number: vehicleNumber,
           }),
         });
       } catch (err) {
